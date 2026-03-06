@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>סביבות אקולוגיות בישראל - חוקרים ויוצרים</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;700;900&display=swap');
+        body { font-family: 'Heebo', sans-serif; overflow: hidden; }
+        
+        /* Map Styles */
+        .map-pin {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 10;
+        }
+        .map-pin:hover, .map-pin.active {
+            transform: translate(-50%, -50%) scale(1.3);
+            z-index: 20;
+        }
+        .pin-circle {
+            width: 32px; height: 32px;
+            background: #ef4444;
+            border: 3px solid white;
+            border-radius: 50%;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+            display: flex; justify-content: center; align-items: center;
+            color: white; font-size: 14px;
+        }
+        .map-pin.active .pin-circle { background: #3b82f6; box-shadow: 0 0 15px rgba(59, 130, 246, 0.6); }
+        .pin-label {
+            position: absolute; top: 38px; left: 50%; transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 4px 10px; border-radius: 8px;
+            font-size: 13px; font-weight: 800; color: #1e293b;
+            white-space: nowrap; box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: all 0.2s;
+        }
+        .map-pin:hover .pin-label, .map-pin.active .pin-label { transform: translateX(-50%) scale(1.1); }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body class="bg-slate-100 h-screen w-screen flex">
+
+    <!-- Right Sidebar (Map Area) -->
+    <div class="w-1/3 min-w-[320px] max-w-[450px] bg-white border-l-4 border-slate-200 h-full flex flex-col relative z-20 shadow-xl">
+        
+        <!-- Header -->
+        <div class="bg-slate-800 text-white p-6 rounded-bl-3xl shadow-md z-10 shrink-0">
+            <h1 class="text-2xl lg:text-3xl font-black mb-2 flex items-center gap-3 leading-tight">
+                <i class="fa-solid fa-earth-asia text-blue-400"></i>
+                סביבות אקולוגיות בישראל
+            </h1>
+            <p class="text-slate-300 font-medium text-sm lg:text-base">בחרו אזור במפה כדי לחקור את הסביבה ולפתור תרחישים.</p>
+        </div>
+        
+        <!-- Map Container -->
+        <!-- Modified to allow scrolling and maintaining actual map proportions -->
+        <div class="flex-1 relative bg-[#e2e8f0] overflow-y-auto overflow-x-hidden rounded-br-3xl m-4 shadow-inner border-2 border-slate-200 flex justify-center py-4">
+            <div id="mapWrapper" class="relative w-full max-w-[280px] h-max">
+                <img id="mainMap" src="https://tali.org.il/wp-content/uploads/2018/03/asevppgif94aidwj27yjjqxwkw4usv.jpg" 
+                     class="w-full h-auto block rounded-lg shadow-sm" alt="מפת ישראל">
+                <!-- Pins will be dynamically injected here via JS -->
+            </div>
+        </div>
+        
+        <!-- Summary Task Button -->
+        <div class="p-4 text-center space-y-3 bg-white shrink-0">
+            <button onclick="showSummaryTask(true)" class="w-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold py-3 px-4 rounded-xl transition-colors flex items-center justify-center gap-2 border-2 border-emerald-300 shadow-sm">
+                <i class="fa-solid fa-clipboard-check"></i> משימה מסכמת
+            </button>
+        </div>
+    </div>
+
+    <!-- Left Content Area -->
+    <div class="flex-1 h-full relative overflow-y-auto bg-slate-50">
+        
+        <!-- Welcome State -->
+        <div id="welcomeState" class="absolute inset-0 flex flex-col items-center justify-center text-center p-10 bg-gradient-to-br from-slate-50 to-slate-200 z-10">
+            <div class="bg-white p-10 rounded-[3rem] shadow-xl max-w-lg animate-bounce border-4 border-slate-100">
+                <i class="fa-solid fa-map-location-dot text-7xl text-blue-500 mb-6"></i>
+                <h2 class="text-4xl font-black text-slate-800 mb-4">מוכנים למשימה?</h2>
+                <p class="text-xl text-slate-600 font-medium">לחצו על אחת מהנקודות במפת ישראל כדי לחשוף את מארג המזון המקומי ואת האתגרים.</p>
+            </div>
+        </div>
+
+        <!-- Environment Display State -->
+        <div id="envDisplay" class="hidden min-h-full flex flex-col bg-slate-50 pb-10">
+            <!-- Header -->
+            <div class="bg-white px-8 py-6 shadow-sm border-b border-slate-200 flex items-center gap-6 z-50 sticky top-0">
+                <div id="envIcon" class="w-16 h-16 rounded-2xl bg-blue-500 text-white flex items-center justify-center text-3xl shadow-lg transform rotate-3 shrink-0"></div>
+                <div>
+                    <h2 id="envTitle" class="text-4xl font-black text-slate-800"></h2>
+                    <p id="envLocation" class="text-lg text-slate-500 font-bold mt-1 flex items-center gap-2">
+                        <i class="fa-solid fa-location-dot"></i> <span></span>
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex-1 p-4 md:p-8">
+                
+                <!-- Data Cards -->
+                <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-8">
+                    <div class="bg-white rounded-[2rem] p-6 shadow-sm border border-slate-100 hover:shadow-md transition-shadow">
+                        <h3 class="text-xl font-black text-slate-800 mb-4 flex items-center gap-2">
+                            <i class="fa-solid fa-temperature-half text-orange-500"></i> מרכיבים דוממים (א-ביוטי)
+                        </h3>
+                        <div id="abioticData" class="space-y-2 text-slate-600 font-medium bg-orange-50/50 p-4 rounded-xl"></div>
+                    </div>
+                    <div class="bg-white rounded-[2rem] p-6 shadow-sm border border-slate-100 hover:shadow-md transition-shadow">
+                        <h3 class="text-xl font-black text-slate-800 mb-4 flex items-center gap-2">
+                            <i class="fa-solid fa-paw text-green-500"></i> מרכיבים חיים (ביוטי)
+                        </h3>
+                        <div id="bioticData" class="space-y-2 text-slate-600 font-medium bg-green-50/50 p-4 rounded-xl"></div>
+                    </div>
+                </div>
+
+                <!-- Food Web Visualizer -->
+                <div class="bg-white rounded-[2rem] p-6 md:p-10 shadow-sm border border-slate-100 mb-8">
+                    <h3 class="text-2xl font-black text-slate-800 mb-8 text-center flex items-center justify-center gap-3">
+                        <i class="fa-solid fa-diagram-project text-blue-500"></i> מארג המזון המקומי
+                    </h3>
+                    
+                    <div class="w-full px-4 md:px-12 relative">
+                        <div id="foodWebContainer" class="relative w-full max-w-5xl mx-auto pt-4 pb-4">
+                            <!-- SVGs and Nodes will be injected here -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Mission Card -->
+                <div class="bg-gradient-to-br from-blue-600 to-indigo-700 rounded-[2rem] p-8 shadow-xl text-white relative overflow-hidden">
+                    <div class="absolute top-0 left-0 w-full h-full bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10 pointer-events-none"></div>
+                    
+                    <div class="relative z-10">
+                        <div class="flex justify-between items-center mb-6">
+                            <span class="bg-white/20 px-4 py-1.5 rounded-full text-sm font-bold backdrop-blur-sm" id="missionCount"></span>
+                            <span class="text-blue-200 font-bold uppercase tracking-wider text-sm"><i class="fa-solid fa-bolt"></i> תרחיש פתע</span>
+                        </div>
+                        
+                        <div class="space-y-5">
+                            <div>
+                                <h4 class="text-blue-200 font-bold text-sm mb-1 uppercase tracking-wider">מה קרה בסביבה?</h4>
+                                <p id="mScenario" class="text-2xl md:text-3xl font-black leading-tight"></p>
+                            </div>
+                            
+                            <div class="bg-white text-slate-800 p-6 rounded-2xl shadow-lg border-2 border-yellow-400">
+                                <h4 class="text-slate-800 font-black flex items-center gap-2 mb-4 text-xl">
+                                    <i class="fa-solid fa-clipboard-question text-blue-500"></i> שאלות ומשימה:
+                                </h4>
+                                
+                                <ul class="space-y-4 font-bold text-lg text-slate-700">
+                                    <li class="flex items-start gap-3">
+                                        <span class="bg-blue-100 text-blue-600 w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-base shadow-sm mt-0.5">1</span>
+                                        <span>מי ייפגע בשלב הראשון מבין היצורים החיים וכיצד?</span>
+                                    </li>
+                                    <li class="flex items-start gap-3">
+                                        <span class="bg-blue-100 text-blue-600 w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-base shadow-sm mt-0.5">2</span>
+                                        <span>אילו התאמות יצטרך היצור החי על מנת להתמודד עם הקושי?</span>
+                                    </li>
+                                    <li class="flex items-start gap-3">
+                                        <span class="bg-yellow-100 text-yellow-600 w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-base shadow-sm mt-0.5"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+                                        <span>עצבו בעזרת קנבה AI יצור חי שיוכל להתמודד עם התרחיש.</span>
+                                    </li>
+                                </ul>
+                                
+                                <div class="flex flex-wrap gap-3 border-t border-slate-100 pt-5 mt-5">
+                                    <button onclick="nextMission()" class="bg-blue-600 text-white hover:bg-blue-700 px-5 py-2.5 rounded-xl font-black transition-transform active:scale-95 shadow-md flex items-center gap-2 text-lg">
+                                        לתרחיש הבא <i class="fa-solid fa-forward"></i>
+                                    </button>
+                                    <button onclick="showInstructions(true)" class="bg-yellow-400 text-yellow-900 hover:bg-yellow-500 px-5 py-2.5 rounded-xl font-black transition-transform active:scale-95 shadow-md flex items-center gap-2 text-lg">
+                                        <i class="fa-solid fa-list-ol"></i> איך בונים את השקופית?
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Task Modal -->
+    <div id="summaryModal" class="fixed inset-0 z-[100] items-center justify-center p-4 bg-slate-900/80 hidden flex">
+        <div class="bg-white w-full max-w-2xl rounded-[3rem] overflow-hidden shadow-2xl relative max-h-[90vh] flex flex-col">
+            <button onclick="showSummaryTask(false)" class="absolute top-4 left-4 z-10 bg-black/20 hover:bg-black/40 text-white rounded-full w-10 h-10 flex items-center justify-center transition-colors">
+                <i class="fa-solid fa-xmark text-xl"></i>
+            </button>
+            <div class="bg-gradient-to-l from-emerald-500 to-teal-600 p-6 text-center text-white shrink-0">
+                <h2 class="text-2xl md:text-3xl font-black"><i class="fa-solid fa-clipboard-check"></i> משימה מסכמת</h2>
+            </div>
+            <div class="p-6 md:p-10 space-y-6 text-right bg-slate-50 overflow-y-auto">
+                <ol class="space-y-6 font-bold text-lg md:text-xl text-gray-800">
+                    <li class="flex items-start gap-4">
+                        <span class="bg-emerald-100 text-emerald-600 w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center flex-shrink-0 shadow-sm border border-emerald-200">1</span>
+                        <p class="mt-1 md:mt-2">מה היה משותף בכל הסביבות שחקרת?</p>
+                    </li>
+                    <li class="flex items-start gap-4">
+                        <span class="bg-emerald-100 text-emerald-600 w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center flex-shrink-0 shadow-sm border border-emerald-200">2</span>
+                        <p class="mt-1 md:mt-2">מדוע חשוב לשמור את המרכיבים החיים והדוממים בסביבות אלו והסבירו?</p>
+                    </li>
+                    <li class="flex items-start gap-4">
+                        <span class="bg-emerald-100 text-emerald-600 w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center flex-shrink-0 shadow-sm border border-emerald-200">3</span>
+                        <p class="mt-1 md:mt-2">מדוע חשוב לשמור על סביבות אקולוגיות?</p>
+                    </li>
+                </ol>
+                <button onclick="showSummaryTask(false)" class="w-full bg-slate-800 text-white font-black py-3 md:py-4 rounded-xl text-lg md:text-xl mt-8 hover:bg-slate-700 transition-colors shadow-lg">הבנתי, תודה!</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Instructions Modal -->
+    <div id="instrModal" class="fixed inset-0 z-[100] items-center justify-center p-4 bg-slate-900/80 hidden flex">
+        <div class="bg-white w-full max-w-2xl rounded-[3rem] overflow-hidden shadow-2xl relative max-h-[90vh] flex flex-col">
+            <button onclick="showInstructions(false)" class="absolute top-4 left-4 z-10 bg-black/20 hover:bg-black/40 text-white rounded-full w-10 h-10 flex items-center justify-center transition-colors">
+                <i class="fa-solid fa-xmark text-xl"></i>
+            </button>
+            <div class="bg-gradient-to-l from-blue-600 to-indigo-600 p-6 text-center text-white shrink-0">
+                <h2 class="text-2xl md:text-3xl font-black"><i class="fa-solid fa-paintbrush"></i> איך בונים את השקופית?</h2>
+            </div>
+            <div class="p-6 md:p-10 space-y-6 text-right bg-slate-50 overflow-y-auto">
+                <ol class="space-y-6 font-bold text-base md:text-lg text-gray-800">
+                    <li class="flex items-start gap-4">
+                        <span class="bg-blue-100 text-blue-600 w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center flex-shrink-0 shadow-sm border border-blue-200">1</span>
+                        <p>הוסיפו <strong>כותרת ראשית</strong> עם שם הסביבה, ומתחתיה כותרת משנית עם התרחיש שקרה.</p>
+                    </li>
+                    <li class="flex items-start gap-4">
+                        <span class="bg-blue-100 text-blue-600 w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center flex-shrink-0 shadow-sm border border-blue-200">2</span>
+                        <p>חפשו <strong>תמונה של הסביבה</strong> ב-Canva והוסיפו אותה לשקופית.</p>
+                    </li>
+                    <li class="flex items-start gap-4">
+                        <span class="bg-blue-100 text-blue-600 w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center flex-shrink-0 shadow-sm border border-blue-200">3</span>
+                        <p>ענו בכתב: <strong>מי מהיצורים החיים ייפגע</strong> כתוצאה מהתרחיש שקרה וכיצד?</p>
+                    </li>
+                    <li class="flex items-start gap-4">
+                        <span class="bg-blue-100 text-blue-600 w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center flex-shrink-0 shadow-sm border border-blue-200">4</span>
+                        <p>כתבו אילו <strong>התאמות (שדרוגים)</strong> יהיו ליצור החי כדי להתמודד עם השינוי.</p>
+                    </li>
+                    <li class="flex items-start gap-4">
+                        <span class="bg-yellow-100 text-yellow-700 w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center flex-shrink-0 shadow-sm border border-yellow-300"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
+                        <p>יצרו את <strong>היצור "הכל יכול"</strong> (בעזרת כלי ה-AI של Canva) והוסיפו את התמונה!</p>
+                    </li>
+                </ol>
+                <button onclick="showInstructions(false)" class="w-full bg-slate-800 text-white font-black py-3 md:py-4 rounded-xl text-lg md:text-xl mt-6 hover:bg-slate-700 transition-colors shadow-lg">הבנתי, לעבודה!</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Data Configuration
+        const environments = {
+            hermon: {
+                name: 'החרמון', icon: 'fa-snowflake', mapX: 83, mapY: 3, label: 'חרמון',
+                location: 'צפון הארץ - פסגת ההר',
+                abiotic: ['טמפרטורה: נמוכה מאוד (מתחת ל-0 בחורף)', 'משקעים: שלג כבד וקרח', 'קרקע: סלעית ודלה', 'אוויר: ריכוז חמצן נמוך יחסית בגובה', 'רוח: עוצמת רוח גבוהה מאוד'],
+                biotic: ['יצרנים: אלון החרמון, דובדבן שרוע', 'צרכנים: נברן שלג, סנאי זהוב, שפנפן (קרוב של השפן)', 'טורפים: צפע החרמון, עיט סלע, חיוויאי'],
+                foodWeb: {
+                    nodes: [
+                        { title: 'טורפי-על', items: ['עיט סלע', 'חיוויאי'] },
+                        { title: 'טורפים', items: ['צפע החרמון'] },
+                        { title: 'צמחוניים', items: ['נברן שלג', 'סנאי זהוב', 'שפנפן'] },
+                        { title: 'יצרנים (צמחים)', items: ['אלון החרמון', 'דובדבן שרוע'] }
+                    ],
+                    links: [['אלון החרמון', 'סנאי זהוב'], ['אלון החרמון', 'שפנפן'], ['דובדבן שרוע', 'נברן שלג'], ['דובדבן שרוע', 'סנאי זהוב'], ['נברן שלג', 'צפע החרמון'], ['סנאי זהוב', 'צפע החרמון'], ['שפנפן', 'עיט סלע'], ['צפע החרמון', 'חיוויאי']]
+                },
+                missions: [
+                    { scenario: `שלג הפסיק לרדת בחרמון. ההר נשאר חום וחשוף ללא שלג לבן.` },
+                    { scenario: `סופת רוחות חזקה במיוחד עוקרת את עצי האלון מהאדמה.` },
+                    { scenario: `זיהום אוויר ועננים מסתירים את אור השמש בחרמון רוב היום.` },
+                    { scenario: `יש רעש חזק ותמידי ממבקרים באתר החרמון.` }
+                ]
+            },
+            hula: {
+                name: 'שמורת החולה', icon: 'fa-droplet', mapX: 76, mapY: 10, label: 'החולה',
+                location: 'עמק החולה',
+                abiotic: ['מים: מים מתוקים ורדודים', 'קרקע: אדמת כבול (עשירה בחומר אורגני)', 'טמפרטורה: ממוזגת', 'לחות: גבוהה מאוד', 'אור: חשיפה מלאה לשמש'],
+                biotic: ['יצרנים: קנה מצוי, נופר צהוב', 'צרכנים: דגי אמנון, עגור, נוטריה (מכרסם מים)', 'טורפים: חתול ביצות, לוטרה'],
+                foodWeb: {
+                    nodes: [
+                        { title: 'טורפי-על', items: ['חתול ביצות', 'לוטרה'] },
+                        { title: 'צמחוניים ואוכלי-כל', items: ['דגי אמנון', 'עגור', 'נוטריה'] },
+                        { title: 'יצרנים (צמחים ואצות)', items: ['קנה מצוי', 'נופר צהוב', 'אצות'] }
+                    ],
+                    links: [['אצות', 'דגי אמנון'], ['קנה מצוי', 'נוטריה'], ['נופר צהוב', 'נוטריה'], ['דגי אמנון', 'עגור'], ['דגי אמנון', 'לוטרה'], ['נוטריה', 'חתול ביצות'], ['עגור', 'חתול ביצות']]
+                },
+                missions: [
+                    { scenario: `אגם החולה התייבש לגמרי והפך לבוץ סמיך וקשה.` },
+                    { scenario: `חומרי הדברה רעילים מהשדות נשפכו בטעות לתוך מי האגם.` },
+                    { scenario: `דג פולש ואגרסיבי הגיע לאגם ואכל את כל האצות.` },
+                    { scenario: `שריפה גדולה פרצה בתוך סבך הקנים מסביב לאגם.` }
+                ]
+            },
+            horesh: {
+                name: 'חורש ים תיכוני', icon: 'fa-tree', mapX: 40, mapY: 25, label: 'חורש ים תיכוני',
+                location: 'הרי הגליל, הכרמל ויהודה',
+                abiotic: ['עונות: חורף גשום וקר, קיץ חם ויבש', 'קרקע: טרה רוסה (אדמה הררית עשירה)', 'משקעים: כמות יפה של גשם בחורף', 'טמפרטורה: ממוזגת ונוחה ברוב ימות השנה'],
+                biotic: ['יצרנים: אלון מצוי, אלה ארצישראלית, קידה שעירה', 'צרכנים: יערון גדול (מכרסם), חזיר בר, עורבני', 'טורפים: תן זהוב, צפע מצוי, חיוויאי'],
+                foodWeb: {
+                    nodes: [
+                        { title: 'טורפי-על', items: ['תן זהוב', 'חיוויאי'] },
+                        { title: 'טורפים משניים', items: ['צפע מצוי'] },
+                        { title: 'צמחוניים ואוכלי-כל', items: ['יערון גדול', 'חזיר בר', 'עורבני'] },
+                        { title: 'יצרנים (צמחים)', items: ['אלון מצוי', 'אלה ארצישראלית', 'קידה שעירה'] }
+                    ],
+                    links: [['אלון מצוי', 'חזיר בר'], ['אלון מצוי', 'יערון גדול'], ['אלון מצוי', 'עורבני'], ['אלה ארצישראלית', 'עורבני'], ['קידה שעירה', 'חזיר בר'], ['יערון גדול', 'צפע מצוי'], ['יערון גדול', 'תן זהוב'], ['חזיר בר', 'תן זהוב'], ['צפע מצוי', 'חיוויאי']]
+                },
+                missions: [
+                    { scenario: `שריפת יער ענקית כילתה את רוב העצים והשיחים בחורש.` },
+                    { scenario: `בצורת קשה: החורף הסתיים כמעט ללא גשמים, ואין בלוטים על עצי האלון.` },
+                    { scenario: `מחלה פגעה בעצי האלה הארצישראלית וגרמה לנשירת כל העלים שלהם בשיא האביב.` },
+                    { scenario: `הוקמה שכונת מגורים חדשה ממש בתוך החורש, ופחי הזבל מלאים בשאריות מזון.` }
+                ]
+            },
+            coast: {
+                name: 'מישור החוף', icon: 'fa-umbrella-beach', mapX: 30, mapY: 38, label: 'חוף הים',
+                location: 'אזור המרכז - תל אביב',
+                abiotic: ['קרקע: חול ים (גרגירים נודדים)', 'מליחות: רסס מלח גבוה באוויר', 'רוח: חזקה מהים ליבשה', 'מים: מעט מים זמינים בחולות', 'טמפרטורה: חם מאוד בקיץ'],
+                biotic: ['יצרנים: חבצלת החוף, ידיד-חולות', 'צרכנים: צב ים חום, גרביל החולות (מכרסם קטן)', 'טורפים: שועל מצוי, כוח אפור (לטאת ענק)'],
+                foodWeb: {
+                    nodes: [
+                        { title: 'טורפים', items: ['שועל מצוי', 'כוח אפור'] },
+                        { title: 'צמחוניים', items: ['צב ים חום', 'גרביל החולות'] },
+                        { title: 'יצרנים (צמחים)', items: ['חבצלת החוף', 'ידיד-חולות'] }
+                    ],
+                    links: [['חבצלת החוף', 'גרביל החולות'], ['ידיד-חולות', 'גרביל החולות'], ['ידיד-חולות', 'צב ים חום'], ['גרביל החולות', 'שועל מצוי'], ['גרביל החולות', 'כוח אפור'], ['צב ים חום', 'שועל מצוי'], ['צב ים חום', 'כוח אפור']]
+                },
+                missions: [
+                    { scenario: `בנו טיילת ענקית מבטון שכיסתה את כל חולות הים.` },
+                    { scenario: `השמש קופחת וחול הים נהיה רותח, ממש כמו מחבת על האש.` },
+                    { scenario: `מפלס הים עלה ומי מלח הציפו את כל הדיונות (גבעות החול).` },
+                    { scenario: `סופת חול חזקה שלא מפסיקה, המכסה את כל הצמחים בחול.` }
+                ]
+            },
+            deadSea: {
+                name: 'ים המלח ונאות המדבר', icon: 'fa-cubes', mapX: 58, mapY: 48, label: 'ים המלח',
+                location: 'מזרח ישראל - בקעת ים המלח',
+                abiotic: ['מליחות: הגבוהה בעולם', 'מינרלים: עשיר במגנזיום וברום', 'טמפרטורה: חום כבד בקיץ (עד 50 מעלות)', 'מים: מעיינות מתוקים מועטים לצד מי ים מלוחים', 'קרקע: בולענים, בוץ מינרלי וסלעי מלח'],
+                biotic: ['צמחים: עץ אשל, סלוודורה פרסית, מלוח קפח', 'בעלי חיים: יעל נובי, שפן סלע, קוצן זהוב (מכרסם), זאב, נמר, שרף עין גדי (נחש ארסי)'],
+                foodWeb: {
+                    nodes: [
+                        { title: 'טורפי-על', items: ['נמר', 'זאב'] },
+                        { title: 'טורפים משניים', items: ['שרף עין גדי'] },
+                        { title: 'צמחוניים', items: ['יעל נובי', 'שפן סלע', 'קוצן זהוב'] },
+                        { title: 'יצרנים (צמחים)', items: ['עץ אשל', 'סלוודורה פרסית', 'מלוח קפח'] }
+                    ],
+                    links: [['עץ אשל', 'קוצן זהוב'], ['סלוודורה פרסית', 'שפן סלע'], ['מלוח קפח', 'יעל נובי'], ['מלוח קפח', 'קוצן זהוב'], ['קוצן זהוב', 'שרף עין גדי'], ['שפן סלע', 'נמר'], ['יעל נובי', 'נמר'], ['יעל נובי', 'זאב'], ['שרף עין גדי', 'זאב']]
+                },
+                missions: [
+                    { scenario: `מעיינות המים המתוקים (הרגילים) באזור התייבשו לגמרי.` },
+                    { scenario: `נוצרו המון בולענים (חורים ענקיים באדמה) שמפרידים בין אזורים.` },
+                    { scenario: `כמות המלח באדמה עלתה לרמה כל כך גבוהה שהיא חונקת שורשים.` },
+                    { scenario: `סופת אבק קשה שאי אפשר לראות בה כלום, אפילו לא ממטר.` }
+                ]
+            },
+            negev: {
+                name: 'הנגב', icon: 'fa-sun', mapX: 42, mapY: 68, label: 'מרכז הנגב',
+                location: 'דרום הארץ',
+                abiotic: ['משקעים: מועטים מאוד', 'טמפרטורה: הפרשים גבוהים בין יום (חם) ללילה (קר)', 'קרקע: לס, סלעי גיר וצור', 'לחות: נמוכה ביותר', 'מים: זמינים רק בשיטפונות או בורות מים'],
+                biotic: ['יצרנים: עץ שיטה, רותם המדבר', 'צרכנים: צבי הנגב, קפיצן', 'טורפים: זאב ערבה, נחש אפעה'],
+                foodWeb: {
+                    nodes: [
+                        { title: 'טורפי-על', items: ['זאב ערבה'] },
+                        { title: 'טורפים משניים', items: ['נחש אפעה'] },
+                        { title: 'צמחוניים', items: ['צבי הנגב', 'קפיצן'] },
+                        { title: 'יצרנים (צמחים)', items: ['עץ שיטה', 'רותם המדבר'] }
+                    ],
+                    links: [['עץ שיטה', 'צבי הנגב'], ['רותם המדבר', 'קפיצן'], ['עץ שיטה', 'קפיצן'], ['קפיצן', 'נחש אפעה'], ['צבי הנגב', 'זאב ערבה'], ['נחש אפעה', 'זאב ערבה']]
+                },
+                missions: [
+                    { scenario: `בצורת קשה: לא ירדה טיפת גשם אחת במדבר כבר 15 שנים.` },
+                    { scenario: `בגלל שינויי האקלים, הלילות במדבר הפכו לקפואים במיוחד.` },
+                    { scenario: `כמות זאבי הערבה במדבר הוכפלה פתאום בגלל זבל שהשאירו מטיילים.` },
+                    { scenario: `שיטפון פתאומי ועצום שוטף את כל האדמה ואת מחילות בעלי החיים.` }
+                ]
+            },
+            eilat: {
+                name: 'ים סוף', icon: 'fa-water', mapX: 45, mapY: 92, label: 'אילת',
+                location: 'קצה דרומי - מפרץ אילת',
+                abiotic: ['טמפרטורה: מים חמים ויציבים', 'מליחות: גבוהה במיוחד (מעל 4%)', 'מים: צלולים מאוד', 'עומק: צניחה מהירה לעומקים גדולים', 'קרקע: שלדי אלמוגים וסלעי גיר'],
+                biotic: ['יצרנים: אצות זעירות בשונית', 'צרכנים: דג תוכי, קיפוד ים', 'טורפים: זהרון (דג טורף ארסי), דולפין, כריש'],
+                foodWeb: {
+                    nodes: [
+                        { title: 'טורפי-על', items: ['כריש', 'דולפין'] },
+                        { title: 'טורפים משניים', items: ['זהרון'] },
+                        { title: 'צמחוניים', items: ['דג תוכי', 'קיפוד ים'] },
+                        { title: 'יצרנים (אצות ואלמוגים)', items: ['אצות זעירות', 'אלמוגים'] }
+                    ],
+                    links: [['אצות זעירות', 'קיפוד ים'], ['אלמוגים', 'דג תוכי'], ['אצות זעירות', 'דג תוכי'], ['דג תוכי', 'זהרון'], ['קיפוד ים', 'זהרון'], ['זהרון', 'כריש'], ['דג תוכי', 'כריש'], ['דג תוכי', 'דולפין']]
+                },
+                missions: [
+                    { scenario: `מחלת הלבנת אלמוגים: כל האלמוגים הצבעוניים מתו והפכו ללבנים.` },
+                    { scenario: `שמן ונפט נשפכו מאונייה וכיסו את כל פני הים בשכבה שחורה רעילה.` },
+                    { scenario: `רמת החומציות במים עלתה וזה גורם לשלד האלמוגים להתפורר.` },
+                    { scenario: `גלי חום קיצוניים חיממו את מי הים כמו מים באמבטיה רותחת.` }
+                ]
+            }
+        };
+
+        let currentEnvKey = null;
+        let missionIdx = 0;
+
+        function init() {
+            const wrapper = document.getElementById('mapWrapper');
+            Object.keys(environments).forEach(key => {
+                const env = environments[key];
+                const pin = document.createElement('div');
+                pin.className = 'map-pin';
+                pin.style.left = env.mapX + '%';
+                pin.style.top = env.mapY + '%';
+                pin.innerHTML = `
+                    <div class="pin-circle"><i class="fa-solid ${env.icon} text-xs"></i></div>
+                    <div class="pin-label">${env.label}</div>
+                `;
+                pin.onclick = (e) => { e.stopPropagation(); selectEnv(key, pin); };
+                wrapper.appendChild(pin);
+            });
+            
+            // Re-draw food web lines on window resize
+            window.addEventListener('resize', () => {
+                if(currentEnvKey) {
+                    const links = environments[currentEnvKey].foodWeb.links;
+                    drawLines(links);
+                }
+            });
+        }
+
+        function getCategoryColors(title) {
+            if (title.includes('יצרנים')) return { box: 'bg-green-50 border-green-500 text-green-800', badge: 'bg-green-100 text-green-700 border-green-200' };
+            if (title.includes('צמחוניים')) return { box: 'bg-blue-50 border-blue-500 text-blue-800', badge: 'bg-blue-100 text-blue-700 border-blue-200' };
+            if (title.includes('טורפי-על')) return { box: 'bg-red-50 border-red-500 text-red-800', badge: 'bg-red-100 text-red-700 border-red-200' };
+            if (title.includes('טורפים')) return { box: 'bg-orange-50 border-orange-500 text-orange-800', badge: 'bg-orange-100 text-orange-700 border-orange-200' };
+            return { box: 'bg-slate-50 border-slate-400 text-slate-800', badge: 'bg-slate-100 text-slate-700 border-slate-200' };
+        }
+
+        function selectEnv(key, pinEl) {
+            currentEnvKey = key;
+            missionIdx = 0;
+            const env = environments[key];
+            document.querySelectorAll('.map-pin').forEach(p => p.classList.remove('active'));
+            pinEl.classList.add('active');
+
+            document.getElementById('welcomeState').classList.add('hidden');
+            document.getElementById('envDisplay').classList.remove('hidden');
+
+            document.getElementById('envTitle').innerText = env.name;
+            document.getElementById('envIcon').innerHTML = `<i class="fa-solid ${env.icon}"></i>`;
+            document.getElementById('envLocation').innerHTML = `<i class="fa-solid fa-location-dot"></i> <span>${env.location}</span>`;
+
+            document.getElementById('abioticData').innerHTML = env.abiotic.map(item => `<div>• ${item}</div>`).join('');
+            document.getElementById('bioticData').innerHTML = env.biotic.map(item => `<div>• ${item}</div>`).join('');
+
+            renderFoodWeb(env.foodWeb);
+            updateMission();
+        }
+
+        function renderFoodWeb(foodWebData) {
+            const container = document.getElementById('foodWebContainer');
+            container.innerHTML = '';
+            
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('class', 'absolute inset-0 w-full h-full pointer-events-none z-10 overflow-visible');
+            svg.innerHTML = `
+                <defs>
+                    <marker id="arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                        <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" />
+                    </marker>
+                    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+                        <feDropShadow dx="0" dy="2" stdDeviation="1.5" flood-opacity="0.25"/>
+                    </filter>
+                </defs>
+                <g id="svgLines"></g>
+            `;
+            container.appendChild(svg);
+
+            const nodesWrapper = document.createElement('div');
+            nodesWrapper.className = 'w-full flex flex-col items-center gap-10 md:gap-14 z-20 relative';
+            container.appendChild(nodesWrapper);
+
+            foodWebData.nodes.forEach((lvl, index) => {
+                const colors = getCategoryColors(lvl.title);
+                const rowWrapper = document.createElement('div');
+                rowWrapper.className = 'flex flex-col w-full relative z-20';
+
+                const titleWrapper = document.createElement('div');
+                titleWrapper.className = 'w-full text-right mb-2 pr-4';
+                titleWrapper.innerHTML = `<span class="inline-block px-4 py-1.5 rounded-full text-xs md:text-sm font-black shadow-sm border ${colors.badge}">${lvl.title}</span>`;
+                rowWrapper.appendChild(titleWrapper);
+
+                const itemsContainer = document.createElement('div');
+                itemsContainer.className = 'flex flex-wrap md:flex-nowrap justify-center gap-3 md:gap-6';
+                
+                lvl.items.forEach(item => {
+                    const node = document.createElement('div');
+                    node.id = 'fw-node-' + item.replace(/\s+/g, '-').replace(/[()]/g, '');
+                    node.dataset.level = index; 
+                    node.className = `px-3 py-2 md:px-5 md:py-2.5 rounded-xl border-2 font-bold shadow-md text-center w-max min-w-[6rem] md:min-w-[8rem] whitespace-nowrap text-sm lg:text-base flex-shrink-0 flex items-center justify-center bg-white ${colors.box}`;
+                    node.innerText = item;
+                    itemsContainer.appendChild(node);
+                });
+
+                rowWrapper.appendChild(itemsContainer);
+                nodesWrapper.appendChild(rowWrapper);
+            });
+
+            setTimeout(() => {
+                if (currentEnvKey) {
+                    drawLines(foodWebData.links);
+                }
+            }, 100);
+        }
+
+        function drawLines(links) {
+            const svg = document.getElementById('svgLines');
+            if(!svg) return;
+            svg.innerHTML = '';
+            
+            const container = document.getElementById('foodWebContainer');
+            const containerRect = container.getBoundingClientRect();
+            const allNodes = Array.from(document.querySelectorAll('[id^="fw-node-"]'));
+
+            const usedOffsets = { left: 0, right: 0 };
+
+            links.forEach(link => {
+                const sourceId = 'fw-node-' + link[0].replace(/\s+/g, '-').replace(/[()]/g, '');
+                const targetId = 'fw-node-' + link[1].replace(/\s+/g, '-').replace(/[()]/g, '');
+                
+                const sourceEl = document.getElementById(sourceId);
+                const targetEl = document.getElementById(targetId);
+                
+                if (sourceEl && targetEl) {
+                    const sRect = sourceEl.getBoundingClientRect();
+                    const tRect = targetEl.getBoundingClientRect();
+                    
+                    const sCX = sRect.left + sRect.width / 2 - containerRect.left;
+                    const sCY = sRect.top + sRect.height / 2 - containerRect.top;
+                    const tCX = tRect.left + tRect.width / 2 - containerRect.left;
+                    const tCY = tRect.top + tRect.height / 2 - containerRect.top;
+
+                    const isSameRow = Math.abs(sCY - tCY) < 30;
+                    
+                    let x1, y1, x2, y2, vDir1, vDir2;
+                    let d = '';
+
+                    if (isSameRow) {
+                        x1 = sCX; y1 = sRect.top - containerRect.top;
+                        x2 = tCX; y2 = tRect.top - containerRect.top;
+                        
+                        d = `M ${x1} ${y1} C ${x1} ${y1 - 50}, ${x2} ${y2 - 50}, ${x2} ${y2}`;
+                    } else {
+                        const sourceIsLower = sCY > tCY;
+                        
+                        if (sourceIsLower) {
+                            x1 = sCX; y1 = sRect.top - containerRect.top; 
+                            x2 = tCX; y2 = tRect.bottom - containerRect.top; 
+                            vDir1 = -1; 
+                            vDir2 = 1;  
+                        } else {
+                            x1 = sCX; y1 = sRect.bottom - containerRect.top; 
+                            x2 = tCX; y2 = tRect.top - containerRect.top; 
+                            vDir1 = 1;  
+                            vDir2 = -1; 
+                        }
+
+                        let isSkipping = false;
+                        const minY = Math.min(y1, y2);
+                        const maxY = Math.max(y1, y2);
+                        
+                        for (let i = 0; i < allNodes.length; i++) {
+                            const n = allNodes[i];
+                            if (n.id === sourceId || n.id === targetId) continue;
+                            
+                            const nRect = n.getBoundingClientRect();
+                            const nTop = nRect.top - containerRect.top;
+                            const nBottom = nRect.bottom - containerRect.top;
+                            
+                            if (nTop > minY + 10 && nBottom < maxY - 10) {
+                                isSkipping = true; 
+                                break;
+                            }
+                        }
+
+                        if (isSkipping) {
+                            const centerX = containerRect.width / 2;
+                            const isLeft = ((x1 + x2) / 2) < centerX;
+                            
+                            let sideX;
+                            if (isLeft) {
+                                usedOffsets.left += 15;
+                                sideX = - (10 + usedOffsets.left);
+                            } else {
+                                usedOffsets.right += 15;
+                                sideX = containerRect.width + 10 + usedOffsets.right;
+                            }
+                            
+                            const midY = (y1 + y2) / 2;
+                            d = `M ${x1} ${y1} C ${x1} ${y1 + vDir1*40}, ${sideX} ${y1 + vDir1*40}, ${sideX} ${midY} S ${x2} ${y2 + vDir2*40}, ${x2} ${y2}`;
+                        } else {
+                            const cpDist = Math.max(Math.abs(y1 - y2) * 0.6, 30);
+                            d = `M ${x1} ${y1} C ${x1} ${y1 + vDir1*cpDist}, ${x2} ${y2 + vDir2*cpDist}, ${x2} ${y2}`;
+                        }
+                    }
+
+                    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    
+                    path.setAttribute('d', d);
+                    path.setAttribute('stroke', '#94a3b8');
+                    path.setAttribute('stroke-width', '2.5'); 
+                    path.setAttribute('fill', 'none');
+                    path.setAttribute('marker-end', 'url(#arrow)');
+                    
+                    svg.appendChild(path);
+                }
+            });
+        }
+
+        function updateMission() {
+            const env = environments[currentEnvKey];
+            if (!env || !env.missions || env.missions.length === 0) return;
+            
+            const m = env.missions[missionIdx];
+            document.getElementById('missionCount').innerText = `תרחיש ${missionIdx + 1} מתוך ${env.missions.length}`;
+            document.getElementById('mScenario').innerText = m.scenario;
+        }
+
+        function nextMission() {
+            const env = environments[currentEnvKey];
+            if (!env || !env.missions) return;
+            missionIdx = (missionIdx + 1) % env.missions.length;
+            updateMission();
+        }
+
+        function showInstructions(show) {
+            const modal = document.getElementById('instrModal');
+            if (show) {
+                modal.classList.remove('hidden');
+            } else {
+                modal.classList.add('hidden');
+            }
+        }
+
+        function showSummaryTask(show) {
+            const modal = document.getElementById('summaryModal');
+            if (show) {
+                modal.classList.remove('hidden');
+            } else {
+                modal.classList.add('hidden');
+            }
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
